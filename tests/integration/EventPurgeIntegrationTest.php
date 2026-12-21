@@ -224,7 +224,6 @@ class EventPurgeIntegrationTest extends ResourceTagsTest
 
     public function test_permission_update_emits_purge_all_header(): void
     {
-        $this->setting('acpl-lscache.serve_stale', true);
         $response = $this->send($this->request('POST', '/api/permission', [
             'authenticatedAs' => 1,
             'json' => [

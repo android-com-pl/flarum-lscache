@@ -32,15 +32,6 @@ class PurgeCacheMiddleware extends AbstractPurgeCacheMiddleware
         }
     }
 
-    protected function addStaleParamIfNeeded(array &$params): void
-    {
-        if ($this->currentRouteName === 'permission') {
-            return;
-        }
-
-        parent::addStaleParamIfNeeded($params);
-    }
-
     private function shouldPurgeRoute(string $rootRouteName, string $routeName): bool
     {
         return ! $this->cachePurger::isResourceSupportedByEvent($rootRouteName)
