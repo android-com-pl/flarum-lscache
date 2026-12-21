@@ -217,7 +217,6 @@ class CacheExclusionsTest extends TestCase
         return [
             'opensearch search redirect' => ['GET', '/opensearch/search?q=test', 302],
             'opensearch suggestions' => ['GET', '/api/opensearch/suggestions?q=test', 200],
-            'streaming check denied for guest' => ['GET', '/api/streaming-check', 403],
         ];
     }
 

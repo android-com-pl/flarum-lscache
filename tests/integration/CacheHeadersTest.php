@@ -140,7 +140,7 @@ class CacheHeadersTest extends TestCase
         self::assertStringNotContainsString('Max-Age', (string) $vary);
     }
 
-    public function test_direct_error_response_uses_status_code_ttl_and_paginated_404_is_not_cached(): void
+    public function test_direct_error_response_uses_status_code_ttl(): void
     {
         $this->setting('acpl-lscache.status_codes_cache', '404 75');
         $this->extend((new Extend\Routes('forum'))->get('/direct-not-found', 'test.direct-404', fn () => new class implements RequestHandlerInterface {
@@ -153,10 +153,6 @@ class CacheHeadersTest extends TestCase
         $direct = $this->send($this->request('GET', '/direct-not-found'));
         self::assertSame(404, $direct->getStatusCode());
         self::assertSame('public,max-age=75', $direct->getHeaderLine('X-LiteSpeed-Cache-Control'));
-
-        $paginated = $this->send($this->request('GET', '/all')->withQueryParams(['page' => 99]));
-        self::assertSame(404, $paginated->getStatusCode());
-        self::assertSame('', $paginated->getHeaderLine('X-LiteSpeed-Cache-Control'));
     }
 
     public static function missingRoutes(): array

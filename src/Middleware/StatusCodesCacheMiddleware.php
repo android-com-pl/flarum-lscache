@@ -45,16 +45,13 @@ class StatusCodesCacheMiddleware implements MiddlewareInterface
             return $response;
         }
 
-        $statusCode = $response->getStatusCode();
-        if ($statusCode === 404 && array_key_exists('page', $request->getQueryParams())) {
-            return $response;
-        }
-
         $settings = $this->settings->get('acpl-lscache.status_codes_cache');
         $lines = array_filter(explode("\n", $settings));
         if (empty($lines)) {
             return $response;
         }
+
+        $statusCode = $response->getStatusCode();
 
         foreach ($lines as $line) {
             // [0] - status code, [1] - cache ttl

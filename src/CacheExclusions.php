@@ -23,7 +23,6 @@ class CacheExclusions
             '/mcp',
             '/opensearch/search',
             '/opensearch/suggestions',
-            '/streaming-check',
             '/reset',
             '/logout',
             '/notifications',
