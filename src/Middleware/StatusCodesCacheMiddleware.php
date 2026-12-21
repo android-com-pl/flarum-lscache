@@ -28,7 +28,10 @@ class StatusCodesCacheMiddleware implements MiddlewareInterface
             return $response;
         }
 
-        if (CacheExclusions::matches($request, $this->settings->get('acpl-lscache.cache_exclude'))) {
+        if (
+            CacheExclusions::matches($request, $this->settings->get('acpl-lscache.cache_exclude'))
+            || $request->hasHeader('Authorization')
+        ) {
             return $response->withHeader(CacheHeader::CACHE_CONTROL, CachePolicy::NO_CACHE->value);
         }
 

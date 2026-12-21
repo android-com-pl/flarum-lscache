@@ -3,6 +3,7 @@
 namespace Acpl\FlarumLSCache\Tests\integration;
 
 use Flarum\Extend;
+use Flarum\Http\EventStream;
 use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\Exception\PermissionDeniedException;
@@ -93,6 +94,11 @@ class CacheExclusionsTest extends TestCase
             'Upload CSRF download' => ['api', 'HEAD', '/fof/download/uuid/1/csrf/', 200],
             'GDPR thrown error' => ['forum', 'HEAD', '/gdpr/erasure/confirm/token', 403],
             'Upload thrown error' => ['api', 'GET', '/fof/download/uuid', 403],
+            'OAuth userinfo' => ['forum', 'GET', '/oauth/userinfo', 200],
+            'OAuth authorize' => ['forum', 'GET', '/oauth/authorize', 200],
+            'OIDC discovery' => ['forum', 'GET', '/.well-known/openid-configuration', 200],
+            'MCP endpoint' => ['forum', 'GET', '/mcp', 200],
+            'API MCP endpoint' => ['api', 'GET', '/mcp', 200],
         ];
     }
 
@@ -204,5 +210,77 @@ class CacheExclusionsTest extends TestCase
         self::assertSame('download-test,lscache.download-test', $response->getHeaderLine('X-LiteSpeed-Tag'));
         self::assertSame('tag=download-test', $response->getHeaderLine('X-LiteSpeed-Purge'));
         self::assertTrue($response->hasHeader('X-LiteSpeed-Vary'));
+    }
+
+    public static function flarum21ExcludedRoutes(): array
+    {
+        return [
+            'opensearch search redirect' => ['GET', '/opensearch/search?q=test', 302],
+            'opensearch suggestions' => ['GET', '/api/opensearch/suggestions?q=test', 200],
+        ];
+    }
+
+    #[DataProvider('flarum21ExcludedRoutes')]
+    public function test_flarum_21_core_routes_are_excluded(string $method, string $path, int $status): void
+    {
+        $response = $this->send($this->request($method, $path));
+
+        self::assertSame($status, $response->getStatusCode());
+        self::assertSame('no-cache', $response->getHeaderLine('X-LiteSpeed-Cache-Control'));
+    }
+
+    public static function flarum21CacheableRoutes(): array
+    {
+        return [
+            'service worker' => ['GET', '/sw', 'serviceWorker'],
+            'offline page' => ['GET', '/offline', 'offline'],
+            'opensearch description' => ['GET', '/opensearch', 'opensearch'],
+        ];
+    }
+
+    #[DataProvider('flarum21CacheableRoutes')]
+    public function test_flarum_21_pwa_and_opensearch_routes_remain_cacheable(string $method, string $path, string $tag): void
+    {
+        $response = $this->send($this->request($method, $path));
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('public,max-age=604800', $response->getHeaderLine('X-LiteSpeed-Cache-Control'));
+        self::assertSame($tag, $response->getHeaderLine('X-LiteSpeed-Tag'));
+    }
+
+    public function test_authorization_header_requests_are_not_cached(): void
+    {
+        $ok = $this->send(
+            $this->request('GET', '/api/discussions')->withHeader('Authorization', 'Bearer dummy-token')
+        );
+        self::assertSame(200, $ok->getStatusCode());
+        self::assertSame('no-cache', $ok->getHeaderLine('X-LiteSpeed-Cache-Control'));
+
+        $notFound = $this->send(
+            $this->request('GET', '/api/nonexistent-lscache-route')->withHeader('Authorization', 'Bearer dummy-token')
+        );
+        self::assertSame(404, $notFound->getStatusCode());
+        self::assertSame('no-cache', $notFound->getHeaderLine('X-LiteSpeed-Cache-Control'));
+    }
+
+    public function test_event_stream_responses_are_not_cached(): void
+    {
+        $this->extend((new Extend\Routes('api'))->get('/lscache-stream-test', 'lscache.stream', fn () => new class($this->app()->getContainer()->make(EventStream::class)) implements RequestHandlerInterface {
+            public function __construct(private EventStream $stream)
+            {
+            }
+
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                return $this->stream->response(static function (\Closure $send): void {
+                    $send('done');
+                });
+            }
+        }));
+
+        $response = $this->send($this->request('GET', '/api/lscache-stream-test'));
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('no-cache', $response->getHeaderLine('X-LiteSpeed-Cache-Control'));
     }
 }

@@ -5,11 +5,13 @@ export default async () => {
     return;
   }
 
-  // `app.request` only returns the body, but headers are needed here.
-  const res = await fetch(`${app.forum.attribute('apiUrl')}/lscache-csrf`);
-  const token = res.headers.get('X-CSRF-Token');
-
-  if (token) {
-    app.session.csrfToken = token;
-  }
+  // Cached guest pages may carry a stale CSRF token; Flarum updates `app.session.csrfToken` from the response header.
+  await app
+    .request<null>({
+      method: 'GET',
+      url: `${app.forum.attribute('apiUrl')}/lscache-csrf`,
+      background: true,
+      errorHandler: () => {},
+    })
+    .catch(() => {});
 };

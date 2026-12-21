@@ -21,10 +21,15 @@ class LogoutMiddleware implements MiddlewareInterface
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         $response = $handler->handle($request);
-        if ($request->getAttribute('routeName') === 'logout' && $response instanceof RedirectResponse) {
+        $routeName = $request->getAttribute('routeName');
+        if (
+            ($routeName === 'logout' && $response instanceof RedirectResponse)
+            || ($routeName === 'globalLogout' && $response->getStatusCode() < 400)
+        ) {
             $response = $response->withHeader(CacheHeader::CACHE_CONTROL, CachePolicy::NO_CACHE->value);
+            $session = $request->getAttribute('session');
 
-            return $this->withExpiredVaryCookie($response, $request->getAttribute('session'));
+            return $session instanceof Session ? $this->withExpiredVaryCookie($response, $session) : $response;
         }
 
         return $response;

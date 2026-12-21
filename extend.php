@@ -31,6 +31,7 @@ use Acpl\FlarumLSCache\Frontend\DisableAssetsRevisionCheck;
 use Acpl\FlarumLSCache\Listener\{
     ClearingCacheListener,
     DiscussionEventSubscriber,
+    FullCachePurgeListener,
     PostEventSubscriber,
     UserEventSubscriber
 };
@@ -43,12 +44,15 @@ use Acpl\FlarumLSCache\Middleware\{
     StatusCodesCacheMiddleware,
     VaryCookieMiddleware
 };
+use Acpl\FlarumLSCache\Provider\LSCacheServiceProvider;
 use Flarum\Api\Context;
 use Flarum\Api\Resource;
 use Flarum\Api\Schema;
 use Flarum\Audit\Extend\Audit;
 use Flarum\Extend;
+use Flarum\Extension\Event\{Disabled as ExtensionDisabled, Enabled as ExtensionEnabled};
 use Flarum\Foundation\Event\ClearingCache;
+use Flarum\Foundation\IconImage\Event\IconImageChanged;
 use Flarum\Http\Middleware\CheckCsrfToken;
 use Flarum\Http\Middleware\InjectActorReference;
 use Flarum\Settings\Event\Saved;
@@ -75,8 +79,11 @@ return [
 
     (new Extend\ApiResource(Resource\ForumResource::class))->fields(fn (): array => [
         Schema\Boolean::make('canPurgeLSCache')
+            ->description('Whether the current user can purge the LiteSpeed cache.')
             ->get(fn (object $forum, Context $context): bool => $context->getActor()->can('lscache.purge')),
     ]),
+
+    (new Extend\ServiceProvider)->register(LSCacheServiceProvider::class),
 
     // Vary cookie
     (new Extend\Middleware('forum'))->insertAfter(CheckCsrfToken::class, VaryCookieMiddleware::class),
@@ -113,7 +120,11 @@ return [
     (new Extend\Console)
         ->command(LSCachePurgeCommand::class)
         ->command(RotatePurgeKeyCommand::class),
-    (new Extend\Event)->listen(ClearingCache::class, ClearingCacheListener::class),
+    (new Extend\Event)
+        ->listen(ClearingCache::class, ClearingCacheListener::class)
+        ->listen(ExtensionEnabled::class, ClearingCacheListener::class)
+        ->listen(ExtensionDisabled::class, ClearingCacheListener::class)
+        ->listen(IconImageChanged::class, FullCachePurgeListener::class),
 
     (new Extend\Event)->subscribe(DiscussionEventSubscriber::class),
     (new Extend\Event)->subscribe(PostEventSubscriber::class),

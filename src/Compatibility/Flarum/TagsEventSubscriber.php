@@ -3,6 +3,7 @@
 namespace Acpl\FlarumLSCache\Compatibility\Flarum;
 
 use Acpl\FlarumLSCache\Listener\{AbstractCachePurgeSubscriber, DiscussionCachePurgeTrait};
+use Flarum\Approval\Event\PostWasApproved;
 use Flarum\Discussion\Discussion;
 use Flarum\Discussion\Event\{
     Deleted as DiscussionDeleted,
@@ -32,7 +33,7 @@ class TagsEventSubscriber extends AbstractCachePurgeSubscriber
             $this->addPurgeListener($events, $event, $this->handleDiscussionEvents(...));
         }
 
-        $postEvents = [PostDeleted::class, PostHidden::class, Posted::class, PostRestored::class];
+        $postEvents = [PostDeleted::class, PostHidden::class, Posted::class, PostRestored::class, PostWasApproved::class];
         foreach ($postEvents as $event) {
             $this->addPurgeListener($events, $event, $this->handlePostEvents(...));
         }
@@ -73,7 +74,7 @@ class TagsEventSubscriber extends AbstractCachePurgeSubscriber
         ]);
     }
 
-    public function handlePostEvents(PostDeleted|PostHidden|Posted|PostRestored $event): void
+    public function handlePostEvents(PostDeleted|PostHidden|Posted|PostRestored|PostWasApproved $event): void
     {
         if (
             ($event instanceof PostRestored && $event->post->discussion->hidden_at !== null)

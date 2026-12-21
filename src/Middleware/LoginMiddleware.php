@@ -5,18 +5,15 @@ namespace Acpl\FlarumLSCache\Middleware;
 use Acpl\FlarumLSCache\LSCache;
 use Dflydev\FigCookies\FigResponseCookies;
 use Flarum\Http\CookieFactory;
-use Illuminate\Contracts\Config\Repository as ConfigRepository;
+use Flarum\Http\SessionConfig;
 use Illuminate\Contracts\Session\Session;
 use Psr\Http\Message\{ResponseInterface, ResponseInterface as Response, ServerRequestInterface};
 use Psr\Http\Server\{MiddlewareInterface, RequestHandlerInterface};
 
 class LoginMiddleware implements MiddlewareInterface
 {
-    private array $session;
-
-    public function __construct(protected CookieFactory $cookie, ConfigRepository $config)
+    public function __construct(protected CookieFactory $cookie, protected SessionConfig $sessionConfig)
     {
-        $this->session = $config->get('session');
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
@@ -36,9 +33,13 @@ class LoginMiddleware implements MiddlewareInterface
 
     private function withVaryCookie(Response $response, Session $session): Response
     {
+        $maxAge = $this->sessionConfig->cookieExpiresOnClose()
+            ? null
+            : $this->sessionConfig->lifetime() * 60;
+
         return FigResponseCookies::set(
             $response,
-            $this->cookie->make(LSCache::VARY_COOKIE, $session->token(), $this->session['lifetime'] * 60),
+            $this->cookie->make(LSCache::VARY_COOKIE, $session->token(), $maxAge),
         );
     }
 }

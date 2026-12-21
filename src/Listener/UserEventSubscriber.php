@@ -25,6 +25,8 @@ class UserEventSubscriber extends AbstractCachePurgeSubscriber
         $this->purger->addPurgeTags([
             "user_{$event->user->id}",
             "user_{$event->user->username}",
+            'default',
+            'index',
             'posts',
             'discussions',
             ...$event->user->posts()
