@@ -7,11 +7,11 @@
     "@flarum/prettier-config": "^1.0.0",
     "@types/mithril": "^2.2.9",
     "flarum-tsconfig": "^2.0.0",
-    "flarum-webpack-config": "^3.1.0",
-    "prettier": "^3.9.10",
-    "typescript": "^7.0.2",
-    "webpack": "^5.112.2",
-    "webpack-cli": "^7.3.1"
+    "flarum-webpack-config": "^3.1.2",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "webpack": "^5.114.1",
+    "webpack-cli": "^7.3.3"
   },
   "scripts": {
     "dev": "webpack --mode development --watch",
@@ -27,7 +27,7 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "^12.18.0",
+      "version": "^12.30.1",
       "onFail": "download"
     }
   }
