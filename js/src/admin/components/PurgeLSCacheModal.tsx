@@ -100,13 +100,17 @@ export default class PurgeLSCacheModal extends FormModal<PurgeLSCacheModalAttrs>
       const items = this.parsePurgeList(stream());
 
       if (!items.length) {
-        app.alerts.show({ type: 'error' }, app.translator.trans('acpl-lscache.admin.purge_modal.empty_list_error'));
+        this.alertAttrs = {
+          type: 'error',
+          content: app.translator.trans('acpl-lscache.admin.purge_modal.empty_list_error'),
+        };
         return;
       }
 
       params[purgeType] = items;
     }
 
+    this.alertAttrs = null;
     this.loading = true;
     purgeLSCache(params)
       .then(() => this.hide())

@@ -1,15 +1,28 @@
 import app from 'flarum/forum/app';
 
+let csrfPromise: Promise<void> | null = null;
+
 export default async () => {
   if (app.session.user) {
     return;
   }
 
-  // `app.request` only returns the body, but headers are needed here.
-  const res = await fetch(`${app.forum.attribute('apiUrl')}/lscache-csrf`);
-  const token = res.headers.get('X-CSRF-Token');
-
-  if (token) {
-    app.session.csrfToken = token;
+  if (!csrfPromise) {
+    csrfPromise = app
+      .request<null>({
+        method: 'GET',
+        url: `${app.forum.attribute('apiUrl')}/lscache-csrf`,
+        background: true,
+        errorHandler: () => {},
+      })
+      .then(
+        () => undefined,
+        () => undefined
+      )
+      .finally(() => {
+        csrfPromise = null;
+      });
   }
+
+  return csrfPromise;
 };
