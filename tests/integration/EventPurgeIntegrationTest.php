@@ -6,10 +6,15 @@ use Acpl\FlarumLSCache\Compatibility\Flarum\{LikesEventSubscriber, TagsEventSubs
 use Acpl\FlarumLSCache\Compatibility\FoF\{MergeDiscussionsEventSubscriber, MovePostsSubscriber};
 use Acpl\FlarumLSCache\Listener\DiscussionEventSubscriber;
 use Acpl\FlarumLSCache\Utility\LSCachePurger;
+use Flarum\Api\Client;
+use Flarum\Approval\Event\PostWasApproved;
 use Flarum\Discussion\Discussion;
 use Flarum\Discussion\Event\Hidden;
+use Flarum\Extend;
 use Flarum\Extend\ExtenderInterface;
+use Flarum\Extension\Event\Enabled as ExtensionEnabled;
 use Flarum\Extension\Extension;
+use Flarum\Foundation\IconImage\Event\IconImageChanged;
 use Flarum\Likes\Event\PostWasLiked;
 use Flarum\Post\Post;
 use Flarum\Settings\SettingsRepositoryInterface;
@@ -20,8 +25,12 @@ use FoF\MovePosts\Event\PostsMoved;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Events\Dispatcher;
+use Laminas\Diactoros\Response\EmptyResponse;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 
 #[AllowMockObjectsWithoutExpectations]
 class EventPurgeIntegrationTest extends ResourceTagsTest
@@ -95,7 +104,7 @@ class EventPurgeIntegrationTest extends ResourceTagsTest
         self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
         self::assertSame('renamed', User::findOrFail(2)->username);
         $tags = explode(',', $response->getHeaderLine('X-LiteSpeed-Purge'));
-        foreach (['user_normal', 'user_renamed', 'user_2', 'posts', 'discussions', 'discussion_1'] as $tag) {
+        foreach (['user_normal', 'user_renamed', 'user_2', 'default', 'index', 'posts', 'discussions', 'discussion_1'] as $tag) {
             self::assertContains("tag=$tag", $tags);
         }
     }
@@ -192,6 +201,118 @@ class EventPurgeIntegrationTest extends ResourceTagsTest
         self::assertSame(1, Post::findOrFail(2)->discussion_id);
         $tags = explode(',', $response->getHeaderLine('X-LiteSpeed-Purge'));
         foreach (['discussion_1', 'discussion_2', 'index', 'discussions', 'posts', 'post_2', 'user_2', 'user_normal'] as $tag) {
+            self::assertContains("tag=$tag", $tags);
+        }
+    }
+
+    public function test_admin_cache_clear_emits_purge_all_header_when_enabled(): void
+    {
+        $response = $this->send($this->request('DELETE', '/api/cache', ['authenticatedAs' => 1]));
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('*', $response->getHeaderLine('X-LiteSpeed-Purge'));
+    }
+
+    public function test_admin_cache_clear_skips_purge_when_listener_disabled(): void
+    {
+        $this->setting('acpl-lscache.clearing_cache_listener', false);
+        $response = $this->send($this->request('DELETE', '/api/cache', ['authenticatedAs' => 1]));
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertFalse($response->hasHeader('X-LiteSpeed-Purge'));
+    }
+
+    public function test_permission_update_emits_purge_all_header(): void
+    {
+        $this->setting('acpl-lscache.serve_stale', true);
+        $response = $this->send($this->request('POST', '/api/permission', [
+            'authenticatedAs' => 1,
+            'json' => [
+                'permission' => 'viewForum',
+                'groupIds' => [3],
+            ],
+        ]));
+
+        self::assertSame(204, $response->getStatusCode());
+        self::assertSame('*', $response->getHeaderLine('X-LiteSpeed-Purge'));
+    }
+
+    public function test_internal_api_client_write_preserves_purge_for_outer_http_response(): void
+    {
+        $captured = new \stdClass();
+        $captured->inner = null;
+        $this->extend((new Extend\Routes('forum'))->post('/mcp-sim', 'mcp.sim', fn () => new class($this->app()->getContainer()->make(Client::class), $captured) implements RequestHandlerInterface {
+            public function __construct(private Client $api, private \stdClass $captured)
+            {
+            }
+
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                $this->captured->inner = $this->api
+                    ->withActor(User::findOrFail(1))
+                    ->withBody([
+                        'data' => [
+                            'type' => 'discussions',
+                            'id' => '1',
+                            'attributes' => ['title' => 'Renamed via internal API'],
+                        ],
+                    ])
+                    ->patch('/discussions/1');
+
+                return new EmptyResponse(200);
+            }
+        }));
+
+        $response = $this->send($this->request('POST', '/mcp-sim', ['authenticatedAs' => 1]));
+
+        self::assertInstanceOf(ResponseInterface::class, $captured->inner);
+        self::assertSame(200, $captured->inner->getStatusCode());
+        self::assertFalse($captured->inner->hasHeader('X-LiteSpeed-Purge'));
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+        $tags = explode(',', $response->getHeaderLine('X-LiteSpeed-Purge'));
+        self::assertContains('tag=discussion_1', $tags);
+        self::assertContains('tag=discussions', $tags);
+    }
+
+    public function test_flarum_21_events_add_expected_purge_data(): void
+    {
+        $this->extension('flarum-tags');
+        $this->prepareDatabase([
+            'tags' => [['id' => 1, 'name' => 'General', 'slug' => 'general', 'color' => '#123456']],
+            'discussion_tag' => [['discussion_id' => 1, 'tag_id' => 1]],
+        ]);
+
+        $container = $this->app()->getContainer();
+        $events = $container->make(\Illuminate\Contracts\Events\Dispatcher::class);
+        $purger = $container->make(LSCachePurger::class);
+
+        $post = Post::findOrFail(1);
+        $actor = User::findOrFail(1);
+        $events->dispatch(new PostWasApproved($post, $actor));
+        self::assertContains('tags', $purger->getPurgeData()['tags']);
+        self::assertContains('tag_general', $purger->getPurgeData()['tags']);
+
+        $purger->clearPurgeData();
+        $events->dispatch(new IconImageChanged($post, $actor));
+        self::assertSame(['*'], $purger->getPurgeData()['paths']);
+
+        $purger->clearPurgeData();
+        $extension = $container->make(\Flarum\Extension\ExtensionManager::class)->getExtension('acpl-lscache');
+        self::assertNotNull($extension);
+        $events->dispatch(new ExtensionEnabled($extension));
+        self::assertSame(['*'], $purger->getPurgeData()['paths']);
+    }
+
+    public function test_toggling_open_as_app_purges_service_worker_and_offline_tags(): void
+    {
+        $response = $this->send($this->request('POST', '/api/settings', [
+            'authenticatedAs' => 1,
+            'json' => ['open_as_app' => true],
+        ]));
+
+        self::assertSame(204, $response->getStatusCode());
+        $tags = explode(',', $response->getHeaderLine('X-LiteSpeed-Purge'));
+        foreach (['serviceWorker', 'serviceWorker.part', 'offline'] as $tag) {
             self::assertContains("tag=$tag", $tags);
         }
     }

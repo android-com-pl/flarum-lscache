@@ -108,6 +108,57 @@ class CacheHeadersTest extends TestCase
         self::assertNotEmpty($response->getHeaderLine('X-CSRF-Token'));
     }
 
+    #[DataProvider('shortSessionLifetimes')]
+    public function test_short_session_lifetime_disables_csrf_cache(int $minutes): void
+    {
+        $this->setting('session.lifetime', $minutes);
+        $response = $this->send($this->request('GET', '/api/lscache-csrf'));
+
+        self::assertSame(204, $response->getStatusCode());
+        self::assertSame('no-cache', $response->getHeaderLine('X-LiteSpeed-Cache-Control'));
+    }
+
+    public static function shortSessionLifetimes(): array
+    {
+        return [
+            'one minute' => [1],
+            'two minutes' => [2],
+        ];
+    }
+
+    public function test_vary_cookie_respects_expire_on_close_setting(): void
+    {
+        $this->setting('session.cookie_expires_on_close', true);
+        $response = $this->send($this->request('GET', '/api/discussions', ['authenticatedAs' => 2]));
+
+        self::assertSame(200, $response->getStatusCode());
+        $cookies = $this->app()->getContainer()->make(CookieFactory::class);
+        $vary = FigResponseCookies::get($response, $cookies->getName('lscache_vary'));
+        self::assertNotEmpty($vary->getValue());
+        self::assertSame(0, $vary->getExpires());
+        self::assertSame(0, $vary->getMaxAge());
+        self::assertStringNotContainsString('Max-Age', (string) $vary);
+    }
+
+    public function test_direct_error_response_uses_status_code_ttl_and_paginated_404_is_not_cached(): void
+    {
+        $this->setting('acpl-lscache.status_codes_cache', '404 75');
+        $this->extend((new Extend\Routes('forum'))->get('/direct-not-found', 'test.direct-404', fn () => new class implements RequestHandlerInterface {
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                return new EmptyResponse(404);
+            }
+        }));
+
+        $direct = $this->send($this->request('GET', '/direct-not-found'));
+        self::assertSame(404, $direct->getStatusCode());
+        self::assertSame('public,max-age=75', $direct->getHeaderLine('X-LiteSpeed-Cache-Control'));
+
+        $paginated = $this->send($this->request('GET', '/all')->withQueryParams(['page' => 99]));
+        self::assertSame(404, $paginated->getStatusCode());
+        self::assertSame('', $paginated->getHeaderLine('X-LiteSpeed-Cache-Control'));
+    }
+
     public static function missingRoutes(): array
     {
         return [
@@ -230,6 +281,18 @@ class CacheHeadersTest extends TestCase
         $response = $this->send($this->request('POST', '/logout', ['authenticatedAs' => 2]));
 
         self::assertSame(302, $response->getStatusCode());
+        self::assertSame('no-cache', $response->getHeaderLine('X-LiteSpeed-Cache-Control'));
+        $cookies = $this->app()->getContainer()->make(CookieFactory::class);
+        $vary = FigResponseCookies::get($response, $cookies->getName('lscache_vary'));
+        self::assertNotNull($vary->getExpires());
+        self::assertLessThan(time(), $vary->getExpires());
+    }
+
+    public function test_global_logout_expires_vary_cookie_and_prevents_caching(): void
+    {
+        $response = $this->send($this->request('POST', '/global-logout', ['authenticatedAs' => 2]));
+
+        self::assertSame(204, $response->getStatusCode());
         self::assertSame('no-cache', $response->getHeaderLine('X-LiteSpeed-Cache-Control'));
         $cookies = $this->app()->getContainer()->make(CookieFactory::class);
         $vary = FigResponseCookies::get($response, $cookies->getName('lscache_vary'));

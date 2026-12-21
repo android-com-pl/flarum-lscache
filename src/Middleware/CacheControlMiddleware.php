@@ -7,6 +7,7 @@ use Acpl\FlarumLSCache\CacheHeader;
 use Acpl\FlarumLSCache\CachePolicy;
 use Flarum\Http\RequestUtil;
 use Flarum\Settings\SettingsRepositoryInterface;
+use Laminas\Diactoros\CallbackStream;
 use Psr\Http\Message\{ResponseInterface, ServerRequestInterface};
 use Psr\Http\Server\{MiddlewareInterface, RequestHandlerInterface};
 
@@ -29,11 +30,15 @@ readonly class CacheControlMiddleware implements MiddlewareInterface
             return $response;
         }
 
-        if (CacheExclusions::matches($request, $this->settings->get('acpl-lscache.cache_exclude'))) {
+        if (
+            CacheExclusions::matches($request, $this->settings->get('acpl-lscache.cache_exclude'))
+            || $request->hasHeader('Authorization')
+            || $response->getBody() instanceof CallbackStream
+        ) {
             return $this->withNoCacheHeader($response);
         }
 
-        if ($response->hasHeader(CacheHeader::CACHE_CONTROL)) {
+        if ($response->hasHeader(CacheHeader::CACHE_CONTROL) || $response->getStatusCode() >= 400) {
             return $response;
         }
 

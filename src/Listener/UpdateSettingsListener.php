@@ -27,5 +27,10 @@ class UpdateSettingsListener
             $this->purger->addPurgePath('*');
             $this->purger->executePurge();
         }
+
+        if (array_key_exists('open_as_app', $event->settings)) {
+            $this->purger->addPurgeTags(['serviceWorker', 'serviceWorker.part', 'offline']);
+            $this->purger->executePurge();
+        }
     }
 }

@@ -7,18 +7,15 @@ use Acpl\FlarumLSCache\LSCache;
 use Dflydev\FigCookies\FigResponseCookies;
 use Flarum\Http\CookieFactory;
 use Flarum\Http\RequestUtil;
-use Illuminate\Contracts\Config\Repository as ConfigRepository;
+use Flarum\Http\SessionConfig;
 use Illuminate\Contracts\Session\Session;
 use Psr\Http\Message\{ResponseInterface, ServerRequestInterface};
 use Psr\Http\Server\{MiddlewareInterface, RequestHandlerInterface};
 
 class VaryCookieMiddleware implements MiddlewareInterface
 {
-    private array $session;
-
-    public function __construct(protected CookieFactory $cookie, ConfigRepository $config)
+    public function __construct(protected CookieFactory $cookie, protected SessionConfig $sessionConfig)
     {
-        $this->session = $config->get('session');
     }
 
     /**
@@ -36,7 +33,7 @@ class VaryCookieMiddleware implements MiddlewareInterface
 
         $user = RequestUtil::getActor($request);
 
-        if ($user->isGuest() || $request->getAttribute('routeName') === 'logout') {
+        if ($user->isGuest() || in_array($request->getAttribute('routeName'), ['logout', 'globalLogout'], true)) {
             return $response;
         }
 
@@ -49,9 +46,13 @@ class VaryCookieMiddleware implements MiddlewareInterface
             return $response;
         }
 
+        $maxAge = $this->sessionConfig->cookieExpiresOnClose()
+            ? null
+            : $this->sessionConfig->lifetime() * 60;
+
         return FigResponseCookies::set(
             $response,
-            $this->cookie->make(LSCache::VARY_COOKIE, $session->token(), $this->session['lifetime'] * 60),
+            $this->cookie->make(LSCache::VARY_COOKIE, $session->token(), $maxAge),
         );
     }
 }

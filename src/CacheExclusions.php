@@ -10,7 +10,7 @@ class CacheExclusions
     public static function matches(ServerRequestInterface $request, ?string $excludedPaths): bool
     {
         $routeName = (string) $request->getAttribute('routeName', '');
-        if (Str::startsWith($routeName, ['auth', 'fof-oauth']) || $routeName === 'resetPassword') {
+        if (Str::startsWith($routeName, ['auth', 'fof-oauth', 'oauthProvider', 'mcp']) || $routeName === 'resetPassword') {
             return true;
         }
 
@@ -18,6 +18,12 @@ class CacheExclusions
         $path = $request->getUri()->getPath();
         foreach ([
             '/auth',
+            '/oauth',
+            '/.well-known',
+            '/mcp',
+            '/opensearch/search',
+            '/opensearch/suggestions',
+            '/streaming-check',
             '/reset',
             '/logout',
             '/notifications',
